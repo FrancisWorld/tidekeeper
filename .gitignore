@@ -1,0 +1,17 @@
+# build and tool outputs
+/bin/
+/testbin/
+/dist/
+*.test
+*.out
+cover.out
+coverage.html
+
+# local state
+.env
+.env.*
+!.env.example
+.DS_Store
+.idea/
+.vscode/
+*.swp

@@ -1,0 +1,45 @@
+version: "2"
+
+run:
+  timeout: 5m
+  go: "1.27"
+
+linters:
+  default: none
+  enable:
+    - errcheck
+    - govet
+    - staticcheck
+    - ineffassign
+    - unused
+    - revive
+    - misspell
+    - gocritic
+    - errorlint
+    - bodyclose
+    - unconvert
+    - unparam
+    - copyloopvar
+    - nolintlint
+    - perfsprint
+  settings:
+    revive:
+      rules:
+        - name: exported
+          disabled: true
+        - name: package-comments
+          disabled: true
+  exclusions:
+    generated: lax
+    rules:
+      - path: _test\.go
+        linters: [unparam, gocritic]
+
+formatters:
+  enable:
+    - gofmt
+    - goimports
+  settings:
+    goimports:
+      local-prefixes:
+        - github.com/FrancisWorld/tidekeeper
