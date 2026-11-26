@@ -15,6 +15,7 @@ generate: ## Regenerate deepcopy code, CRDs and RBAC, and sync the chart CRDs
 	$(GO) tool controller-gen object paths=./api/...
 	$(GO) tool controller-gen crd paths=./api/... output:crd:artifacts:config=config/crd/bases
 	$(GO) tool controller-gen rbac:roleName=tidekeeper-manager paths=./internal/controller/... output:rbac:dir=config/rbac
+	$(GO) tool controller-gen webhook paths=./internal/webhook/... output:webhook:dir=config/webhook
 	cp config/crd/bases/*.yaml $(CHART)/crds/
 
 .PHONY: fmt
