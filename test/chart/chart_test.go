@@ -18,6 +18,7 @@ import (
 	admissionv1 "k8s.io/api/admissionregistration/v1"
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
+	networkingv1 "k8s.io/api/networking/v1"
 	rbacv1 "k8s.io/api/rbac/v1"
 	"k8s.io/apimachinery/pkg/api/equality"
 	"k8s.io/apimachinery/pkg/util/yaml"
@@ -256,6 +257,64 @@ func TestDeploymentIsHardened(t *testing.T) {
 	}
 	if c.LivenessProbe == nil || c.ReadinessProbe == nil {
 		t.Error("probes missing")
+	}
+}
+
+func TestProviderHostsDefaultToInClusterPrometheusNotAnyHost(t *testing.T) {
+	var d appsv1.Deployment
+	find(t, render(t), "Deployment", &d)
+	args := d.Spec.Template.Spec.Containers[0].Args
+	if !slices.Contains(args, "--allowed-provider-hosts=*.monitoring.svc,*.monitoring.svc.cluster.local") {
+		t.Errorf("default args = %v", args)
+	}
+	for _, a := range args {
+		if a == "--allowed-provider-hosts=*" {
+			t.Error("the chart must not default to allowing every host")
+		}
+	}
+
+	// An empty list is rendered as no flag, which the binary treats as deny-all.
+	find(t, render(t, "manager.allowedProviderHosts=null"), "Deployment", &d)
+	for _, a := range d.Spec.Template.Spec.Containers[0].Args {
+		if strings.HasPrefix(a, "--allowed-provider-hosts") {
+			t.Errorf("unexpected flag %q for an empty list", a)
+		}
+	}
+}
+
+func TestNetworkPolicyIsOptInAndRestrictsEgress(t *testing.T) {
+	if has(render(t), "NetworkPolicy") {
+		t.Fatal("NetworkPolicy must be opt-in")
+	}
+	var np networkingv1.NetworkPolicy
+	find(t, render(t, "networkPolicy.enabled=true"), "NetworkPolicy", &np)
+
+	if len(np.Spec.PolicyTypes) != 2 {
+		t.Fatalf("policyTypes = %v", np.Spec.PolicyTypes)
+	}
+	var ports []int32
+	for _, rule := range np.Spec.Egress {
+		for _, p := range rule.Ports {
+			ports = append(ports, p.Port.IntVal)
+		}
+	}
+	for _, want := range []int32{53, 443, 6443, 9090} {
+		if !slices.Contains(ports, want) {
+			t.Errorf("egress ports %v missing %d", ports, want)
+		}
+	}
+	for _, rule := range np.Spec.Egress {
+		if len(rule.To) == 0 && !slices.ContainsFunc(rule.Ports, func(p networkingv1.NetworkPolicyPort) bool {
+			return p.Port.IntVal == 443 || p.Port.IntVal == 6443
+		}) {
+			t.Errorf("an egress rule without peers is only acceptable for the API server: %+v", rule)
+		}
+	}
+
+	var withoutWebhook networkingv1.NetworkPolicy
+	find(t, render(t, "networkPolicy.enabled=true", "webhook.enabled=false"), "NetworkPolicy", &withoutWebhook)
+	if len(withoutWebhook.Spec.Ingress) >= len(np.Spec.Ingress) {
+		t.Error("the webhook ingress rule must disappear with the webhook")
 	}
 }
 
