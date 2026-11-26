@@ -86,11 +86,11 @@ func TestNextWithoutAnalysis(t *testing.T) {
 			wantWeight: 10, wantRequeue: immediately,
 		},
 		{
-			name:       "shrinking the steps mid-rollout promotes",
+			name:       "an out-of-range step index holds instead of promoting",
 			in:         input(t0, progressing(3, t0), steps(10, 50)),
-			wantPhase:  PhaseSucceeded,
+			wantPhase:  PhaseProgressing,
 			wantStep:   3,
-			wantWeight: 100, wantPromoted: true,
+			wantWeight: 50, wantEvent: "InvalidStepIndex",
 		},
 		{
 			name:      "succeeded is terminal and routes nothing to the canary",
@@ -375,6 +375,34 @@ func TestApprovalGate(t *testing.T) {
 			}
 			if tc.wantPhase == PhasePaused && tr.State.PausedAt == nil {
 				t.Error("PausedAt not recorded")
+			}
+		})
+	}
+}
+
+func TestOutOfRangeIndexNeverPromotesOnAnyPath(t *testing.T) {
+	s := steps(10, 50)
+	gate := State{Phase: PhasePaused, PauseReason: PauseAwaitingApproval, Revision: "v2", StepIndex: 5, PausedAt: ptr(t0)}
+	cases := map[string]Input{
+		"progressing":   input(t0.Add(time.Hour), progressing(5, t0), s),
+		"approved gate": func() Input { in := input(t0.Add(time.Hour), gate, s); in.ApprovedStep = 9; return in }(),
+		"with an analysis": func() Input {
+			in := input(t0.Add(time.Hour), progressing(2, t0), s)
+			in.Analysis = analysisCfg()
+			in.Sample = &Sample{Result: SamplePass}
+			return in
+		}(),
+	}
+	for name, in := range cases {
+		t.Run(name, func(t *testing.T) {
+			tr := Next(in)
+			if tr.Promoted || tr.State.Phase.Terminal() || tr.CanaryWeight != 50 {
+				t.Fatalf("got %+v weight=%d promoted=%v", tr.State, tr.CanaryWeight, tr.Promoted)
+			}
+			// Repeating the decision on its own output must not repeat the warning.
+			in.State = tr.State
+			if again := Next(in); len(again.Events) != 0 {
+				t.Fatalf("event repeated: %+v", again.Events)
 			}
 		})
 	}

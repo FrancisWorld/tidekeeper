@@ -95,8 +95,14 @@ func step(in Input, st State) Transition {
 		return tr
 	}
 
-	if st.StepIndex == NotStarted || int(st.StepIndex) >= len(in.Steps) {
+	if st.StepIndex == NotStarted {
 		tr := advance(in, st)
+		tr.Events = append(events, tr.Events...)
+		return tr
+	}
+
+	if int(st.StepIndex) >= len(in.Steps) {
+		tr := outOfRange(in, st)
 		tr.Events = append(events, tr.Events...)
 		return tr
 	}
@@ -161,9 +167,12 @@ func hold1(in Input, st State) Transition {
 // advance enters the next step, or promotes when none is left.
 func advance(in Input, st State) Transition {
 	now := in.Now
+	if int(st.StepIndex) >= len(in.Steps) {
+		return outOfRange(in, st)
+	}
 	next := st.StepIndex + 1
 	previous := int32(0)
-	if st.StepIndex >= 0 && int(st.StepIndex) < len(in.Steps) {
+	if st.StepIndex >= 0 {
 		previous = in.Steps[st.StepIndex].Weight
 	}
 
@@ -196,6 +205,21 @@ func advance(in Input, st State) Transition {
 	return Transition{State: st, CanaryWeight: cfg.Weight, RequeueAfter: wake, Events: []Event{
 		{EventNormal, "StepEntered", fmt.Sprintf("step %d/%d: shifting %d%% -> %d%% of traffic to the candidate",
 			next+1, len(in.Steps), previous, cfg.Weight)}}}
+}
+
+// outOfRange handles a step index the plan does not contain. That can only
+// mean corrupted state or a plan that changed under the rollout; either way
+// the safe answer is to freeze at the last known weight and say so, never to
+// conclude that the rollout is finished and promote.
+func outOfRange(in Input, st State) Transition {
+	msg := fmt.Sprintf("step index %d is outside the plan (%d steps): holding, change spec.revision to start over",
+		st.StepIndex, len(in.Steps))
+	var events []Event
+	if st.Message != msg {
+		st.Message = msg
+		events = append(events, Event{EventWarning, "InvalidStepIndex", msg})
+	}
+	return Transition{State: st, CanaryWeight: weightAt(in.Steps, st.StepIndex), Events: events}
 }
 
 func rollback(in Input, st State, summary string) Transition {

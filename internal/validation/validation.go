@@ -125,23 +125,33 @@ func inFlight(r *v1alpha1.ProgressiveRollout) bool {
 }
 
 // ValidateRolloutUpdate adds the rules that compare the old and new object.
-// The route and the backend pair are frozen while traffic is split: changing
-// them mid-flight would strand weight on a Service the controller no longer
-// tracks.
+// Everything that defines how a rollout runs (route, backends, steps,
+// analysis) is frozen while traffic is split: changing it mid-flight could
+// strand weight on a Service the controller no longer tracks, or shorten the
+// plan into an unanalysed promotion. spec.paused stays editable. The
+// controller does not depend on this check: it runs from the plan snapshot in
+// status, so the rule only gives users an early, readable error.
 func ValidateRolloutUpdate(oldObj, newObj *v1alpha1.ProgressiveRollout) field.ErrorList {
 	errs := ValidateRollout(newObj)
 	if !inFlight(oldObj) || oldObj.Spec.Revision != newObj.Spec.Revision {
-		// A new revision supersedes the running rollout and may re-target it.
+		// A new revision supersedes the running rollout and may re-plan it.
 		return errs
 	}
 	spec := field.NewPath("spec")
-	if !equality.Semantic.DeepEqual(oldObj.Spec.Route, newObj.Spec.Route) {
-		errs = append(errs, field.Forbidden(spec.Child("route"),
-			"cannot change while a rollout is in flight; change spec.revision to supersede it"))
+	const msg = "cannot change while a rollout is in flight; change spec.revision to supersede it"
+	frozen := []struct {
+		name     string
+		old, new any
+	}{
+		{"route", oldObj.Spec.Route, newObj.Spec.Route},
+		{"backends", oldObj.Spec.Backends, newObj.Spec.Backends},
+		{"steps", oldObj.Spec.Steps, newObj.Spec.Steps},
+		{"analysis", oldObj.Spec.Analysis, newObj.Spec.Analysis},
 	}
-	if !equality.Semantic.DeepEqual(oldObj.Spec.Backends, newObj.Spec.Backends) {
-		errs = append(errs, field.Forbidden(spec.Child("backends"),
-			"cannot change while a rollout is in flight; change spec.revision to supersede it"))
+	for _, f := range frozen {
+		if !equality.Semantic.DeepEqual(f.old, f.new) {
+			errs = append(errs, field.Forbidden(spec.Child(f.name), msg))
+		}
 	}
 	return errs
 }

@@ -87,15 +87,21 @@ func TestValidateRolloutUpdate(t *testing.T) {
 		mutate  func(*v1alpha1.ProgressiveRollout)
 		wantErr string
 	}{
-		{"retuning steps mid-flight is fine", v1alpha1.PhaseProgressing, func(r *v1alpha1.ProgressiveRollout) { r.Spec.Steps[0].Weight = 5 }, ""},
+		{"steps frozen while progressing", v1alpha1.PhaseProgressing, func(r *v1alpha1.ProgressiveRollout) { r.Spec.Steps[0].Weight = 5 }, "spec.steps"},
+		{"shortening the steps is refused", v1alpha1.PhaseProgressing, func(r *v1alpha1.ProgressiveRollout) { r.Spec.Steps = r.Spec.Steps[:1] }, "spec.steps"},
+		{"analysis frozen while progressing", v1alpha1.PhaseProgressing, func(r *v1alpha1.ProgressiveRollout) { r.Spec.Analysis.FailureLimit = 99 }, "spec.analysis"},
+		{"removing the analysis is refused", v1alpha1.PhasePaused, func(r *v1alpha1.ProgressiveRollout) { r.Spec.Analysis = nil }, "spec.analysis"},
+		{"steps are free after success", v1alpha1.PhaseSucceeded, func(r *v1alpha1.ProgressiveRollout) { r.Spec.Steps[0].Weight = 5 }, ""},
 		{"pausing mid-flight is fine", v1alpha1.PhaseProgressing, func(r *v1alpha1.ProgressiveRollout) { r.Spec.Paused = true }, ""},
 		{"route frozen while progressing", v1alpha1.PhaseProgressing, func(r *v1alpha1.ProgressiveRollout) { r.Spec.Route.Name = "other" }, "spec.route"},
 		{"route frozen while paused", v1alpha1.PhasePaused, func(r *v1alpha1.ProgressiveRollout) { r.Spec.Route.Name = "other" }, "spec.route"},
 		{"rule frozen while progressing", v1alpha1.PhaseProgressing, func(r *v1alpha1.ProgressiveRollout) { r.Spec.Route.RuleName = nil }, "spec.route"},
 		{"backends frozen while progressing", v1alpha1.PhaseProgressing, func(r *v1alpha1.ProgressiveRollout) { r.Spec.Backends[0].Port = 8080 }, "spec.backends"},
-		{"a new revision may retarget", v1alpha1.PhaseProgressing, func(r *v1alpha1.ProgressiveRollout) {
+		{"a new revision may re-plan", v1alpha1.PhaseProgressing, func(r *v1alpha1.ProgressiveRollout) {
 			r.Spec.Revision = "v3"
 			r.Spec.Route.Name = "other"
+			r.Spec.Steps = r.Spec.Steps[:1]
+			r.Spec.Analysis = nil
 		}, ""},
 		{"route is free after success", v1alpha1.PhaseSucceeded, func(r *v1alpha1.ProgressiveRollout) { r.Spec.Route.Name = "other" }, ""},
 		{"route is free after rollback", v1alpha1.PhaseRolledBack, func(r *v1alpha1.ProgressiveRollout) { r.Spec.Route.Name = "other" }, ""},
