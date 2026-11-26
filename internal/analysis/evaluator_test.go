@@ -264,3 +264,13 @@ func TestEvaluateReportsDurations(t *testing.T) {
 		t.Fatalf("observed %v", seen)
 	}
 }
+
+func TestEvaluateSurfacesADeniedProviderHost(t *testing.T) {
+	r := &Runner{Provider: &Prometheus{}} // default: nothing allowed
+	res := r.Evaluate(context.Background(), []v1alpha1.MetricTemplate{
+		tmpl("errors", "up", v1alpha1.OperatorLess, "1"),
+	}, vars)
+	if res.Sample.Result != rollout.SampleFail || !strings.Contains(res.Metrics[0].Message, "--allowed-provider-hosts") {
+		t.Fatalf("result = %+v", res)
+	}
+}

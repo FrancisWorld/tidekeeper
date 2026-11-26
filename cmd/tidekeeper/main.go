@@ -5,6 +5,7 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 
 	"go.uber.org/zap/zapcore"
@@ -32,7 +33,7 @@ func main() {
 	flag.IntVar(&opts.WebhookPort, "webhook-port", 9443, "Port of the webhook server.")
 	flag.StringVar(&opts.WebhookCertDir, "webhook-cert-dir", "/tmp/k8s-webhook-server/serving-certs", "Directory holding tls.crt and tls.key for the webhook server.")
 	flag.IntVar(&opts.MaxConcurrentReconciles, "max-concurrent-reconciles", 4, "Rollouts reconciled in parallel; one rollout is never reconciled twice at once.")
-	flag.StringVar(&allowedHosts, "allowed-provider-hosts", "", "Comma-separated host[:port] values MetricTemplates may query. Empty allows any host.")
+	flag.StringVar(&allowedHosts, "allowed-provider-hosts", "", "Comma-separated glob patterns of the host[:port] values MetricTemplates may query, for example *.monitoring.svc:9090. Empty denies every host; * allows any host.")
 	flag.BoolVar(&showVersion, "version", false, "Print the version and exit.")
 
 	zapOpts := zap.Options{TimeEncoder: zapcore.ISO8601TimeEncoder}
@@ -53,6 +54,12 @@ func main() {
 
 	ctrl.SetLogger(zap.New(zap.UseFlagOptions(&zapOpts)))
 	setupLog := ctrl.Log.WithName("setup")
+	switch {
+	case len(opts.AllowedProviderHosts) == 0:
+		setupLog.Info("no metric provider host is allowed: every analysis query will fail until --allowed-provider-hosts is set")
+	case slices.Contains(opts.AllowedProviderHosts, "*"):
+		setupLog.Info("WARNING: --allowed-provider-hosts=* lets any MetricTemplate make the operator query any reachable address")
+	}
 
 	mgr, err := operator.NewManager(ctrl.GetConfigOrDie(), opts)
 	if err != nil {

@@ -8,7 +8,7 @@ import (
 	"math"
 	"net/http"
 	"net/url"
-	"slices"
+	"path"
 	"strconv"
 	"strings"
 	"time"
@@ -22,10 +22,12 @@ type Prometheus struct {
 	// Client performs the requests. Its timeout is not relied upon; callers
 	// bound each query through the context.
 	Client *http.Client
-	// AllowedHosts, when not empty, restricts which host[:port] values a
-	// MetricTemplate may point at. Without it, anyone allowed to create a
-	// MetricTemplate can make the operator send GET requests to any address
-	// reachable from its pod.
+	// AllowedHosts lists the host[:port] values a MetricTemplate may point at,
+	// as glob patterns (path.Match syntax, for example
+	// "*.monitoring.svc:9090"). The default is deny: an empty list allows no
+	// host, because anyone who can create a MetricTemplate could otherwise make
+	// the operator send GET requests to any address reachable from its pod.
+	// The single entry "*" is the explicit opt-in to allow every host.
 	AllowedHosts []string
 }
 
@@ -94,14 +96,30 @@ func (p *Prometheus) endpoint(address string) (*url.URL, error) {
 	if (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
 		return nil, fmt.Errorf("prometheus address %q must be an http(s) URL with a host", address)
 	}
-	if len(p.AllowedHosts) > 0 && !slices.Contains(p.AllowedHosts, u.Host) {
-		return nil, fmt.Errorf("prometheus host %q is not in the operator's allowed list", u.Host)
+	if !p.hostAllowed(u) {
+		return nil, fmt.Errorf("prometheus host %q is not allowed: set the operator's --allowed-provider-hosts "+
+			"to a pattern that matches it (or \"*\" to allow any host)", u.Host)
 	}
 	joined, err := url.JoinPath(address, "api/v1/query")
 	if err != nil {
 		return nil, fmt.Errorf("invalid prometheus address: %w", err)
 	}
 	return url.Parse(joined)
+}
+
+// hostAllowed matches the URL's host:port, or its bare host, against the
+// allow-list patterns. Matching is case-insensitive.
+func (p *Prometheus) hostAllowed(u *url.URL) bool {
+	candidates := []string{strings.ToLower(u.Host), strings.ToLower(u.Hostname())}
+	for _, pattern := range p.AllowedHosts {
+		pattern = strings.ToLower(strings.TrimSpace(pattern))
+		for _, c := range candidates {
+			if ok, err := path.Match(pattern, c); err == nil && ok {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func singleValue(r promResponse) (float64, error) {

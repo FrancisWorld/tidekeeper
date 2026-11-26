@@ -11,6 +11,8 @@ import (
 	"time"
 )
 
+var anyHost = []string{"*"}
+
 func promServer(t *testing.T, status int, body string, check func(*http.Request)) *httptest.Server {
 	t.Helper()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -65,7 +67,7 @@ func TestPrometheusQuery(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			srv := promServer(t, tc.status, tc.body, nil)
-			got, err := (&Prometheus{Client: srv.Client()}).Query(context.Background(), srv.URL, "up")
+			got, err := (&Prometheus{Client: srv.Client(), AllowedHosts: anyHost}).Query(context.Background(), srv.URL, "up")
 			switch {
 			case tc.noData:
 				if !errors.Is(err, ErrNoData) {
@@ -90,7 +92,7 @@ func TestPrometheusSendsTheQueryToTheRightPath(t *testing.T) {
 		gotPath, gotQuery = r.URL.Path, r.URL.Query().Get("query")
 	})
 	const q = `sum(rate(http_requests_total{service="a b",code=~"5.."}[1m]))`
-	if _, err := (&Prometheus{}).Query(context.Background(), srv.URL+"/prefix/", q); err != nil {
+	if _, err := (&Prometheus{AllowedHosts: anyHost}).Query(context.Background(), srv.URL+"/prefix/", q); err != nil {
 		t.Fatal(err)
 	}
 	if gotPath != "/prefix/api/v1/query" {
@@ -111,11 +113,15 @@ func TestPrometheusAddressValidation(t *testing.T) {
 		addr    string
 		wantErr string
 	}{
-		{"file scheme", &Prometheus{}, "file:///etc/passwd", "http(s) URL"},
-		{"missing host", &Prometheus{}, "http://", "http(s) URL"},
-		{"not a URL", &Prometheus{}, "://x", "invalid prometheus address"},
-		{"host outside the allow-list", &Prometheus{AllowedHosts: []string{"prometheus.monitoring:9090"}}, srv.URL, "not in the operator's allowed list"},
-		{"host inside the allow-list", &Prometheus{AllowedHosts: []string{u.Host}}, srv.URL, ""},
+		{"file scheme", &Prometheus{AllowedHosts: anyHost}, "file:///etc/passwd", "http(s) URL"},
+		{"missing host", &Prometheus{AllowedHosts: anyHost}, "http://", "http(s) URL"},
+		{"not a URL", &Prometheus{AllowedHosts: anyHost}, "://x", "invalid prometheus address"},
+		{"empty allow-list denies everything", &Prometheus{}, srv.URL, "not allowed"},
+		{"nil allow-list denies the metadata endpoint", &Prometheus{}, "http://169.254.169.254/latest", "not allowed"},
+		{"host outside the allow-list", &Prometheus{AllowedHosts: []string{"prometheus.monitoring.svc:9090"}}, srv.URL, "not allowed"},
+		{"exact host:port", &Prometheus{AllowedHosts: []string{u.Host}}, srv.URL, ""},
+		{"bare host entry matches any port", &Prometheus{AllowedHosts: []string{u.Hostname()}}, srv.URL, ""},
+		{"wildcard opt-in", &Prometheus{AllowedHosts: anyHost}, srv.URL, ""},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -133,9 +139,40 @@ func TestPrometheusAddressValidation(t *testing.T) {
 	}
 }
 
+func TestHostPatterns(t *testing.T) {
+	p := &Prometheus{AllowedHosts: []string{
+		"*.monitoring.svc", "*.monitoring.svc:9090", "prometheus.example.test:*", " Mixed.Case.test ",
+	}}
+	tests := []struct {
+		addr string
+		want bool
+	}{
+		{"http://prometheus-operated.monitoring.svc:9090", true},
+		{"http://prometheus-operated.monitoring.svc", true},
+		{"http://prometheus-operated.monitoring.svc:9091", true}, // bare-host pattern matches any port
+		{"http://prometheus-operated.other.svc:9090", false},
+		{"http://evil.com/.monitoring.svc", false},
+		{"http://monitoring.svc.evil.com", false},
+		{"https://prometheus.example.test:8443", true},
+		{"https://prometheus.example.test", false}, // the pattern requires a port
+		{"http://mixed.case.test", true},
+		{"http://169.254.169.254", false},
+		{"http://user@prometheus.monitoring.svc@evil.com", false},
+	}
+	for _, tc := range tests {
+		u, err := url.Parse(tc.addr)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := p.hostAllowed(u); got != tc.want {
+			t.Errorf("hostAllowed(%s) = %v, want %v", tc.addr, got, tc.want)
+		}
+	}
+}
+
 func TestPrometheusRejectsOversizedResponses(t *testing.T) {
 	srv := promServer(t, 200, strings.Repeat("x", maxResponseBytes+10), nil)
-	_, err := (&Prometheus{}).Query(context.Background(), srv.URL, "up")
+	_, err := (&Prometheus{AllowedHosts: anyHost}).Query(context.Background(), srv.URL, "up")
 	if err == nil || !strings.Contains(err.Error(), "larger than") {
 		t.Fatalf("err = %v", err)
 	}
@@ -149,7 +186,7 @@ func TestPrometheusHonoursContextCancellation(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
 	defer cancel()
 	start := time.Now()
-	_, err := (&Prometheus{}).Query(ctx, srv.URL, "up")
+	_, err := (&Prometheus{AllowedHosts: anyHost}).Query(ctx, srv.URL, "up")
 	if !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("err = %v, want deadline exceeded", err)
 	}
@@ -163,7 +200,7 @@ func TestHTTPClientDoesNotFollowRedirects(t *testing.T) {
 	redirector := httptest.NewServer(http.RedirectHandler(target.URL, http.StatusFound))
 	t.Cleanup(redirector.Close)
 
-	_, err := (&Prometheus{Client: NewHTTPClient()}).Query(context.Background(), redirector.URL, "up")
+	_, err := (&Prometheus{Client: NewHTTPClient(), AllowedHosts: anyHost}).Query(context.Background(), redirector.URL, "up")
 	if err == nil {
 		t.Fatal("expected the redirect to be refused")
 	}
