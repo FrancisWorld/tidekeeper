@@ -29,8 +29,24 @@ type fixture struct {
 
 func newFixture(t *testing.T, name string) *fixture {
 	t.Helper()
+	return newFixtureWith(t, name, false)
+}
+
+// newBypassedFixture is a fixture whose namespace skips admission, as if the
+// webhook were disabled or failurePolicy were Ignore during an outage.
+func newBypassedFixture(t *testing.T, name string) *fixture {
+	t.Helper()
+	return newFixtureWith(t, name, true)
+}
+
+func newFixtureWith(t *testing.T, name string, bypassAdmission bool) *fixture {
+	t.Helper()
 	ns := "it-" + strings.ToLower(name)
-	if err := k8s.Create(context.Background(), &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: ns}}); err != nil {
+	nsObj := &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: ns}}
+	if bypassAdmission {
+		nsObj.Labels = map[string]string{skipWebhookLabel: "true"}
+	}
+	if err := k8s.Create(context.Background(), nsObj); err != nil {
 		t.Fatal(err)
 	}
 	f := &fixture{ns: ns, blue: "blue-" + name, green: "green-" + name}

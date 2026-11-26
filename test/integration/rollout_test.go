@@ -32,11 +32,17 @@ func TestPromotionEndToEnd(t *testing.T) {
 	if got.Status.Analysis == nil || len(got.Status.Analysis.Results) == 0 {
 		t.Errorf("analysis results missing from status: %+v", got.Status.Analysis)
 	}
-	for _, c := range got.Status.Conditions {
-		if (c.Type == v1alpha1.ConditionReady || c.Type == v1alpha1.ConditionRouteSynced) && c.Status != metav1.ConditionTrue {
-			t.Errorf("condition %s = %s (%s)", c.Type, c.Status, c.Message)
+	// The terminal outcome is recorded before the route is switched, so
+	// RouteSynced may read False for an instant after the phase flips.
+	eventually(t, "Ready and RouteSynced to be True", func() (bool, string) {
+		var bad []string
+		for _, c := range f.get(t, "checkout").Status.Conditions {
+			if (c.Type == v1alpha1.ConditionReady || c.Type == v1alpha1.ConditionRouteSynced) && c.Status != metav1.ConditionTrue {
+				bad = append(bad, c.Type+": "+c.Message)
+			}
 		}
-	}
+		return len(bad) == 0, strings.Join(bad, "; ")
+	})
 	if len(got.Finalizers) != 1 || got.Finalizers[0] != v1alpha1.FinalizerName {
 		t.Errorf("finalizers = %v", got.Finalizers)
 	}
@@ -46,9 +52,11 @@ func TestPromotionEndToEnd(t *testing.T) {
 	})
 
 	// The next revision starts from the swapped roles: green stable, blue candidate.
-	cur := f.get(t, "checkout")
-	cur.Spec.Revision = "v3"
-	if err := k8s.Update(context.Background(), cur); err != nil {
+	if err := retry.RetryOnConflict(retry.DefaultRetry, func() error {
+		cur := f.get(t, "checkout")
+		cur.Spec.Revision = "v3"
+		return k8s.Update(context.Background(), cur)
+	}); err != nil {
 		t.Fatal(err)
 	}
 	eventually(t, "second promotion back to blue", func() (bool, string) {

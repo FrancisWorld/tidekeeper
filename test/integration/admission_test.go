@@ -64,6 +64,12 @@ func TestRouteAndBackendsAreFrozenWhileInFlight(t *testing.T) {
 	}
 
 	cur = f.get(t, "checkout")
+	cur.Spec.Steps = []v1alpha1.Step{step(30, time.Hour), step(100, time.Hour)}
+	if err := k8s.Update(context.Background(), cur); err == nil || !strings.Contains(err.Error(), "spec.steps") {
+		t.Fatalf("extending the steps of an in-flight rollout: err = %v", err)
+	}
+
+	cur = f.get(t, "checkout")
 	cur.Spec.Revision = "v3"
 	cur.Spec.Route.Name = "elsewhere"
 	if err := k8s.Update(context.Background(), cur); err != nil {

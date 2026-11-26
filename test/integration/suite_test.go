@@ -18,7 +18,9 @@ import (
 	"time"
 
 	"github.com/prometheus/client_golang/prometheus"
+	admissionv1 "k8s.io/api/admissionregistration/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/util/wait"
 	"k8s.io/client-go/rest"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -107,6 +109,11 @@ func run(m *testing.M) int {
 		return 1
 	}
 
+	if err := exemptLabelledNamespacesFromAdmission(); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 1
+	}
+
 	wh := env.WebhookInstallOptions
 	mgr, err := operator.NewManager(cfg, operator.Options{
 		MetricsAddr: "0", ProbeAddr: "0",
@@ -149,3 +156,28 @@ func run(m *testing.M) int {
 }
 
 func isNotFound(err error) bool { return apierrors.IsNotFound(err) }
+
+// skipWebhookLabel marks namespaces whose objects bypass admission. Tests use
+// it to simulate the cases the controller must survive on its own: the webhook
+// disabled, or failurePolicy Ignore during an outage.
+const skipWebhookLabel = "tidekeeper.test/skip-webhook"
+
+func exemptLabelledNamespacesFromAdmission() error {
+	ctx := context.Background()
+	var list admissionv1.ValidatingWebhookConfigurationList
+	if err := k8s.List(ctx, &list); err != nil {
+		return err
+	}
+	for i := range list.Items {
+		vwc := &list.Items[i]
+		for j := range vwc.Webhooks {
+			vwc.Webhooks[j].NamespaceSelector = &metav1.LabelSelector{MatchExpressions: []metav1.LabelSelectorRequirement{
+				{Key: skipWebhookLabel, Operator: metav1.LabelSelectorOpDoesNotExist},
+			}}
+		}
+		if err := k8s.Update(ctx, vwc); err != nil {
+			return err
+		}
+	}
+	return nil
+}
