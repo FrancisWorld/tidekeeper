@@ -42,7 +42,7 @@ envtest: ## Download the envtest control-plane binaries into ./testbin
 .PHONY: test
 test: ## Unit tests plus envtest suites (run `make tools envtest` once first)
 	KUBEBUILDER_ASSETS="$$($(LOCALBIN)/setup-envtest use $(ENVTEST_K8S_VERSION) --bin-dir $(TESTBIN) -i -p path)" \
-		$(GO) test -p 2 -race -coverprofile=cover.out ./...
+		$(GO) test -p 2 -race -coverpkg=./internal/...,./cmd/... -coverprofile=cover.out ./...
 
 .PHONY: test-short
 test-short: ## Tests that need no control plane (envtest suites are skipped)

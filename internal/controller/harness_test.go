@@ -270,3 +270,5 @@ func (h *harness) counter(name string) float64 {
 }
 
 func reqRequest(k types.NamespacedName) ctrl.Request { return ctrl.Request{NamespacedName: k} }
+
+func keyOf(o client.Object) types.NamespacedName { return client.ObjectKeyFromObject(o) }
