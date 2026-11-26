@@ -135,3 +135,20 @@ func (r *ProgressiveRolloutReconciler) applyRoute(ctx context.Context, t routeTa
 		return err
 	})
 }
+
+// carriesCanaryTraffic reports whether any managed rule gives the canary a
+// positive weight.
+func carriesCanaryTraffic(route *gwv1.HTTPRoute, t routeTarget) bool {
+	rules, err := targetRules(route.DeepCopy(), t)
+	if err != nil {
+		return false
+	}
+	for _, rule := range rules {
+		if i := findBackend(rule, route.Namespace, t.Canary.Name); i >= 0 {
+			if w := rule.BackendRefs[i].Weight; w != nil && *w > 0 {
+				return true
+			}
+		}
+	}
+	return false
+}

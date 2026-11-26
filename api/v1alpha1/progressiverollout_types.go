@@ -43,6 +43,9 @@ const (
 	ConditionPaused = "Paused"
 	// ConditionRouteSynced is true when the HTTPRoute carries the desired weights.
 	ConditionRouteSynced = "RouteSynced"
+	// ConditionSpecCurrent is false while the spec differs from the plan the
+	// in-flight rollout is executing (the plan wins; bump spec.revision to apply).
+	ConditionSpecCurrent = "SpecCurrent"
 )
 
 // ApprovalAnnotation approves approval gates up to and including the step
@@ -209,6 +212,23 @@ type AnalysisStatus struct {
 	Results []MetricResult `json:"results,omitempty"`
 }
 
+// RolloutPlan is the snapshot of everything that defines how an in-flight
+// rollout runs. It is taken when the rollout starts and is the only source the
+// controller reads while the rollout is in flight, so editing the spec at the
+// same revision (for example with the webhook down) cannot redirect or
+// shorten a running rollout.
+type RolloutPlan struct {
+	// route is the HTTPRoute being driven.
+	Route RouteReference `json:"route"`
+	// backends are the two Services taking part.
+	Backends []Backend `json:"backends"`
+	// steps are the traffic weights being walked through.
+	Steps []Step `json:"steps"`
+	// analysis is the health-check configuration, if any.
+	// +optional
+	Analysis *Analysis `json:"analysis,omitempty"`
+}
+
 // ProgressiveRolloutStatus is the observed state of a rollout.
 type ProgressiveRolloutStatus struct {
 	// observedGeneration is the generation the controller last acted on.
@@ -222,6 +242,10 @@ type ProgressiveRolloutStatus struct {
 	// revision is the revision this status describes.
 	// +optional
 	Revision string `json:"revision,omitempty"`
+
+	// plan is the snapshot of the spec this revision is running with.
+	// +optional
+	Plan *RolloutPlan `json:"plan,omitempty"`
 
 	// stableService receives the remaining traffic.
 	// +optional

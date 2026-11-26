@@ -99,14 +99,25 @@ func approvedStep(ro *v1alpha1.ProgressiveRollout) int32 {
 }
 
 // roles resolves which backend is stable and which is the candidate. The
-// persisted roles win, unless the spec no longer lists them (allowed once a
-// rollout is finished), in which case the spec's order starts over.
-func roles(spec *v1alpha1.ProgressiveRolloutSpec, status *v1alpha1.ProgressiveRolloutStatus) (stable, canary v1alpha1.Backend) {
-	a, b := spec.Backends[0], spec.Backends[1]
-	if status.StableService == b.Name {
+// persisted stable name wins; an empty or unknown name (a first rollout, or a
+// spec that no longer lists it once the previous rollout was finished) starts
+// over with the first backend as stable.
+func roles(backends []v1alpha1.Backend, stableName string) (stable, canary v1alpha1.Backend) {
+	a, b := backends[0], backends[1]
+	if stableName == b.Name {
 		return b, a
 	}
 	return a, b
+}
+
+// snapshot copies the fields that define how a rollout runs.
+func snapshot(spec *v1alpha1.ProgressiveRolloutSpec) *v1alpha1.RolloutPlan {
+	return &v1alpha1.RolloutPlan{
+		Route:    *spec.Route.DeepCopy(),
+		Backends: append([]v1alpha1.Backend(nil), spec.Backends...),
+		Steps:    append([]v1alpha1.Step(nil), spec.Steps...),
+		Analysis: spec.Analysis.DeepCopy(),
+	}
 }
 
 func swap(a, b v1alpha1.Backend) (v1alpha1.Backend, v1alpha1.Backend) { return b, a }
@@ -122,6 +133,9 @@ func setConditions(ro *v1alpha1.ProgressiveRollout, ready, routeSynced metav1.Co
 	}
 	set(v1alpha1.ConditionReady, ready, readyReason, readyMsg)
 	set(v1alpha1.ConditionRouteSynced, routeSynced, routeReason, routeMsg)
+	if meta.FindStatusCondition(st.Conditions, v1alpha1.ConditionSpecCurrent) == nil {
+		set(v1alpha1.ConditionSpecCurrent, metav1.ConditionTrue, "InSync", "spec matches the running plan")
+	}
 
 	progressing, paused := metav1.ConditionFalse, metav1.ConditionFalse
 	progReason, pauseReason := string(st.Phase), "NotPaused"

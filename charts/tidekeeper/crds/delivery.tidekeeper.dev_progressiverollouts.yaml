@@ -363,6 +363,125 @@ spec:
                 - Succeeded
                 - RolledBack
                 type: string
+              plan:
+                description: plan is the snapshot of the spec this revision is running
+                  with.
+                properties:
+                  analysis:
+                    description: analysis is the health-check configuration, if any.
+                    properties:
+                      failureLimit:
+                        default: 3
+                        description: |-
+                          failureLimit is the number of consecutive failed runs that triggers a
+                          rollback. A passing run resets the counter.
+                        format: int32
+                        minimum: 1
+                        type: integer
+                      initialDelay:
+                        description: |-
+                          initialDelay postpones the first run of every step, giving the new
+                          weight time to produce traffic.
+                        type: string
+                      interval:
+                        default: 30s
+                        description: interval between analysis runs while a step is
+                          held.
+                        type: string
+                      metrics:
+                        description: metrics are evaluated on every run; all of them
+                          must pass.
+                        items:
+                          description: MetricReference selects a MetricTemplate in
+                            the same namespace.
+                          properties:
+                            templateRef:
+                              description: templateRef is the name of a MetricTemplate.
+                              maxLength: 253
+                              minLength: 1
+                              type: string
+                          required:
+                          - templateRef
+                          type: object
+                        maxItems: 16
+                        minItems: 1
+                        type: array
+                    required:
+                    - metrics
+                    type: object
+                  backends:
+                    description: backends are the two Services taking part.
+                    items:
+                      description: Backend is a Service that can receive traffic.
+                      properties:
+                        name:
+                          description: name of a Service in the same namespace.
+                          maxLength: 253
+                          minLength: 1
+                          type: string
+                        port:
+                          description: port of the Service that receives traffic.
+                          format: int32
+                          maximum: 65535
+                          minimum: 1
+                          type: integer
+                      required:
+                      - name
+                      - port
+                      type: object
+                    type: array
+                  route:
+                    description: route is the HTTPRoute being driven.
+                    properties:
+                      name:
+                        description: name of an HTTPRoute in the same namespace.
+                        maxLength: 253
+                        minLength: 1
+                        type: string
+                      ruleName:
+                        description: |-
+                          ruleName selects a single rule of the route. When empty, every rule that
+                          already references one of the two backends is managed.
+                        maxLength: 253
+                        minLength: 1
+                        type: string
+                    required:
+                    - name
+                    type: object
+                  steps:
+                    description: steps are the traffic weights being walked through.
+                    items:
+                      description: Step is one traffic weight to reach and hold.
+                      properties:
+                        duration:
+                          description: |-
+                            duration is how long to hold this weight before moving on. Analysis
+                            runs while holding. Zero advances as soon as analysis (if any) passed
+                            once.
+                          type: string
+                        requireApproval:
+                          description: |-
+                            requireApproval closes a gate after the hold: the rollout pauses until
+                            the annotation delivery.tidekeeper.dev/approved-step is set to this
+                            step's index or higher.
+                          type: boolean
+                        weight:
+                          description: |-
+                            weight is the percentage of traffic sent to the candidate, 1 to 100.
+                            Weights must strictly increase from one step to the next.
+                          format: int32
+                          maximum: 100
+                          minimum: 1
+                          type: integer
+                      required:
+                      - weight
+                      type: object
+                    type: array
+                required:
+                - backends
+                - route
+                - steps
+                type: object
               revision:
                 description: revision is the revision this status describes.
                 type: string
