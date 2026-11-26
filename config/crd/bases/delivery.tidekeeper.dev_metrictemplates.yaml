@@ -1,0 +1,131 @@
+---
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  annotations:
+    controller-gen.kubebuilder.io/version: v0.23.0
+  name: metrictemplates.delivery.tidekeeper.dev
+spec:
+  group: delivery.tidekeeper.dev
+  names:
+    categories:
+    - tidekeeper
+    kind: MetricTemplate
+    listKind: MetricTemplateList
+    plural: metrictemplates
+    shortNames:
+    - tkmt
+    singular: metrictemplate
+  scope: Namespaced
+  versions:
+  - additionalPrinterColumns:
+    - jsonPath: .spec.provider.prometheus.address
+      name: Address
+      type: string
+    - jsonPath: .metadata.creationTimestamp
+      name: Age
+      type: date
+    name: v1alpha1
+    schema:
+      openAPIV3Schema:
+        description: |-
+          MetricTemplate is a reusable, parameterised health query that rollouts
+          reference from their analysis section.
+        properties:
+          apiVersion:
+            description: |-
+              APIVersion defines the versioned schema of this representation of an object.
+              Servers should convert recognized schemas to the latest internal value, and
+              may reject unrecognized values.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources
+            type: string
+          kind:
+            description: |-
+              Kind is a string value representing the REST resource this object represents.
+              Servers may infer this from the endpoint the client submits requests to.
+              Cannot be updated.
+              In CamelCase.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds
+            type: string
+          metadata:
+            type: object
+          spec:
+            description: MetricTemplateSpec defines one reusable health signal.
+            properties:
+              noData:
+                default: Fail
+                description: noData decides how an empty result is treated. Defaults
+                  to Fail.
+                enum:
+                - Fail
+                - Ignore
+                type: string
+              provider:
+                description: provider selects the metrics backend.
+                properties:
+                  prometheus:
+                    description: prometheus queries a Prometheus-compatible instant-query
+                      API.
+                    properties:
+                      address:
+                        description: |-
+                          address is the base URL of the query API, for example
+                          http://prometheus.monitoring:9090.
+                        maxLength: 2048
+                        minLength: 1
+                        type: string
+                    required:
+                    - address
+                    type: object
+                required:
+                - prometheus
+                type: object
+              query:
+                description: |-
+                  query is an instant query. It is a Go text/template and may use
+                  {{ .Namespace }}, {{ .Rollout }}, {{ .Stable }}, {{ .Canary }} and
+                  {{ .Revision }}. The query must return exactly one sample.
+                maxLength: 4096
+                minLength: 1
+                type: string
+              successCondition:
+                description: successCondition decides whether the measured value is
+                  healthy.
+                properties:
+                  operator:
+                    description: operator compares the measured value (left) with
+                      the threshold (right).
+                    enum:
+                    - <
+                    - <=
+                    - '>'
+                    - '>='
+                    - ==
+                    type: string
+                  threshold:
+                    anyOf:
+                    - type: integer
+                    - type: string
+                    description: threshold is the value the measurement is compared
+                      with.
+                    pattern: ^(\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))))?$
+                    x-kubernetes-int-or-string: true
+                required:
+                - operator
+                - threshold
+                type: object
+              timeout:
+                default: 10s
+                description: timeout bounds a single query.
+                type: string
+            required:
+            - provider
+            - query
+            - successCondition
+            type: object
+        required:
+        - spec
+        type: object
+    served: true
+    storage: true
+    subresources: {}
