@@ -1,0 +1,18 @@
+apiVersion: v2
+name: tidekeeper
+description: Progressive delivery operator that shifts Gateway API HTTPRoute weights in analysed steps.
+type: application
+version: 0.1.0
+appVersion: "0.1.0"
+kubeVersion: ">=1.30.0-0"
+home: https://github.com/FrancisWorld/tidekeeper
+sources:
+  - https://github.com/FrancisWorld/tidekeeper
+keywords:
+  - progressive-delivery
+  - canary
+  - gateway-api
+  - operator
+maintainers:
+  - name: Chico Oliveira
+    url: https://github.com/FrancisWorld

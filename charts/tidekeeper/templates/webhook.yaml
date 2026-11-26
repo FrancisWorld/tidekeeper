@@ -1,0 +1,99 @@
+{{- if .Values.webhook.enabled }}
+{{- $cm := .Values.webhook.certManager.enabled }}
+{{- /* Rendered once: the Secret and the caBundle must come from the same CA. */}}
+{{- $cert := dict }}
+{{- if not $cm }}{{- $cert = include "tidekeeper.webhookCert" . | fromJson }}{{- end }}
+{{- if $cm }}
+{{- $issuer := .Values.webhook.certManager.issuerRef }}
+{{- if not $issuer }}
+apiVersion: cert-manager.io/v1
+kind: Issuer
+metadata:
+  name: {{ include "tidekeeper.fullname" . }}-selfsigned
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "tidekeeper.labels" . | nindent 4 }}
+spec:
+  selfSigned: {}
+---
+{{- end }}
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: {{ include "tidekeeper.fullname" . }}-webhook
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "tidekeeper.labels" . | nindent 4 }}
+spec:
+  secretName: {{ include "tidekeeper.webhookSecretName" . }}
+  dnsNames:
+    - {{ include "tidekeeper.webhookServiceName" . }}.{{ .Release.Namespace }}.svc
+    - {{ include "tidekeeper.webhookServiceName" . }}.{{ .Release.Namespace }}.svc.cluster.local
+  issuerRef:
+    {{- if $issuer }}
+    {{- toYaml $issuer | nindent 4 }}
+    {{- else }}
+    kind: Issuer
+    name: {{ include "tidekeeper.fullname" . }}-selfsigned
+    {{- end }}
+{{- else }}
+apiVersion: v1
+kind: Secret
+metadata:
+  name: {{ include "tidekeeper.webhookSecretName" . }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "tidekeeper.labels" . | nindent 4 }}
+type: kubernetes.io/tls
+data:
+  ca.crt: {{ $cert.ca }}
+  tls.crt: {{ $cert.crt }}
+  tls.key: {{ $cert.key }}
+{{- end }}
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingWebhookConfiguration
+metadata:
+  name: {{ include "tidekeeper.fullname" . }}
+  labels:
+    {{- include "tidekeeper.labels" . | nindent 4 }}
+  {{- if $cm }}
+  annotations:
+    cert-manager.io/inject-ca-from: {{ .Release.Namespace }}/{{ include "tidekeeper.fullname" . }}-webhook
+  {{- end }}
+webhooks:
+  - name: vprogressiverollout.delivery.tidekeeper.dev
+    admissionReviewVersions: ["v1"]
+    sideEffects: None
+    failurePolicy: {{ .Values.webhook.failurePolicy }}
+    clientConfig:
+      {{- if not $cm }}
+      caBundle: {{ $cert.ca }}
+      {{- end }}
+      service:
+        name: {{ include "tidekeeper.webhookServiceName" . }}
+        namespace: {{ .Release.Namespace }}
+        path: /validate-delivery-tidekeeper-dev-v1alpha1-progressiverollout
+    rules:
+      - apiGroups: ["delivery.tidekeeper.dev"]
+        apiVersions: ["v1alpha1"]
+        operations: ["CREATE", "UPDATE"]
+        resources: ["progressiverollouts"]
+  - name: vmetrictemplate.delivery.tidekeeper.dev
+    admissionReviewVersions: ["v1"]
+    sideEffects: None
+    failurePolicy: {{ .Values.webhook.failurePolicy }}
+    clientConfig:
+      {{- if not $cm }}
+      caBundle: {{ $cert.ca }}
+      {{- end }}
+      service:
+        name: {{ include "tidekeeper.webhookServiceName" . }}
+        namespace: {{ .Release.Namespace }}
+        path: /validate-delivery-tidekeeper-dev-v1alpha1-metrictemplate
+    rules:
+      - apiGroups: ["delivery.tidekeeper.dev"]
+        apiVersions: ["v1alpha1"]
+        operations: ["CREATE", "UPDATE"]
+        resources: ["metrictemplates"]
+{{- end }}

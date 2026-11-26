@@ -51,9 +51,9 @@ test-short: ## Tests that need no control plane (envtest suites are skipped)
 .PHONY: helm
 helm: ## Lint and render the chart in every webhook certificate mode
 	$(LOCALBIN)/helm lint $(CHART)
-	$(LOCALBIN)/helm template tidekeeper $(CHART) > /dev/null
-	$(LOCALBIN)/helm template tidekeeper $(CHART) --set webhook.certManager.enabled=true > /dev/null
-	$(LOCALBIN)/helm template tidekeeper $(CHART) --set webhook.enabled=false > /dev/null
+	$(LOCALBIN)/helm template tidekeeper $(CHART) --kube-version 1.34.0 > /dev/null
+	$(LOCALBIN)/helm template tidekeeper $(CHART) --kube-version 1.34.0 --set webhook.certManager.enabled=true > /dev/null
+	$(LOCALBIN)/helm template tidekeeper $(CHART) --kube-version 1.34.0 --set webhook.enabled=false > /dev/null
 
 .PHONY: build
 build: ## Build the manager binary

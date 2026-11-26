@@ -1,0 +1,49 @@
+# The rules below are generated from the kubebuilder markers in
+# internal/controller (config/rbac/role.yaml); a unit test fails if they drift.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: {{ include "tidekeeper.fullname" . }}
+  labels:
+    {{- include "tidekeeper.labels" . | nindent 4 }}
+rules:
+- apiGroups:
+  - delivery.tidekeeper.dev
+  resources:
+  - metrictemplates
+  verbs:
+  - get
+  - list
+  - watch
+- apiGroups:
+  - delivery.tidekeeper.dev
+  resources:
+  - progressiverollouts
+  verbs:
+  - get
+  - list
+  - patch
+  - watch
+- apiGroups:
+  - delivery.tidekeeper.dev
+  resources:
+  - progressiverollouts/status
+  verbs:
+  - get
+  - patch
+- apiGroups:
+  - events.k8s.io
+  resources:
+  - events
+  verbs:
+  - create
+  - patch
+- apiGroups:
+  - gateway.networking.k8s.io
+  resources:
+  - httproutes
+  verbs:
+  - get
+  - list
+  - update
+  - watch

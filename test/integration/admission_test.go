@@ -1,10 +1,14 @@
 package integration
 
 import (
+	"bytes"
 	"context"
+	"os"
 	"strings"
 	"testing"
 	"time"
+
+	"k8s.io/apimachinery/pkg/util/yaml"
 
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -121,5 +125,29 @@ func TestSchemaDefaultsAndCEL(t *testing.T) {
 	err := k8s.Create(context.Background(), dup)
 	if err == nil || !strings.Contains(err.Error(), "must be different Services") {
 		t.Fatalf("err = %v, want the CRD's CEL rule to reject identical backends", err)
+	}
+}
+
+// TestSamplesAreAccepted applies config/samples through the real webhook and
+// schema, so the documented example cannot rot.
+func TestSamplesAreAccepted(t *testing.T) {
+	f := newFixture(t, "samples")
+	raw, err := os.ReadFile("../../config/samples/checkout.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dec := yaml.NewYAMLOrJSONDecoder(bytes.NewReader(raw), 4096)
+	for {
+		obj := &unstructured.Unstructured{}
+		if err := dec.Decode(&obj.Object); err != nil {
+			break
+		}
+		if len(obj.Object) == 0 {
+			continue
+		}
+		obj.SetNamespace(f.ns)
+		if err := k8s.Create(context.Background(), obj); err != nil {
+			t.Fatalf("sample %s %s rejected: %v", obj.GetKind(), obj.GetName(), err)
+		}
 	}
 }

@@ -1,0 +1,66 @@
+# A complete example: a route with one rule, a health query and a rollout of
+# revision "v2" in three steps. Deploy your two workloads and Services
+# (checkout-blue, checkout-green) separately; Tidekeeper only moves traffic.
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: checkout
+spec:
+  parentRefs:
+    - name: public-gateway
+  hostnames: ["checkout.example.test"]
+  rules:
+    - name: main
+      backendRefs:
+        - name: checkout-blue
+          port: 8080
+          weight: 100
+---
+apiVersion: delivery.tidekeeper.dev/v1alpha1
+kind: MetricTemplate
+metadata:
+  name: error-rate
+spec:
+  provider:
+    prometheus:
+      address: http://prometheus.monitoring:9090
+  # Share of 5xx responses of the candidate over the last minute. The query
+  # must return exactly one sample.
+  query: |
+    sum(rate(http_requests_total{service="{{ .Canary }}",namespace="{{ .Namespace }}",code=~"5.."}[1m]))
+    /
+    sum(rate(http_requests_total{service="{{ .Canary }}",namespace="{{ .Namespace }}"}[1m]))
+  successCondition:
+    operator: "<"
+    threshold: "50m"   # 0.05 = 5%
+  timeout: 10s
+  noData: Fail
+---
+apiVersion: delivery.tidekeeper.dev/v1alpha1
+kind: ProgressiveRollout
+metadata:
+  name: checkout
+spec:
+  revision: v2
+  route:
+    name: checkout
+    ruleName: main
+  backends:
+    - name: checkout-blue
+      port: 8080
+    - name: checkout-green
+      port: 8080
+  steps:
+    - weight: 5
+      duration: 2m
+    - weight: 25
+      duration: 5m
+      requireApproval: true   # kubectl annotate progressiverollout checkout delivery.tidekeeper.dev/approved-step=1
+    - weight: 60
+      duration: 5m
+  analysis:
+    interval: 30s
+    initialDelay: 30s
+    failureLimit: 3
+    metrics:
+      - templateRef: error-rate

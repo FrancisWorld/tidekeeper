@@ -1,0 +1,72 @@
+# Number of operator replicas. Leader election is always on, so extra
+# replicas are hot standbys, not additional workers.
+replicaCount: 1
+
+image:
+  # Build it with `make docker-build` and load it into your cluster, or point
+  # this at your own registry.
+  repository: tidekeeper
+  tag: ""            # defaults to the chart appVersion
+  pullPolicy: IfNotPresent
+imagePullSecrets: []
+
+nameOverride: ""
+fullnameOverride: ""
+
+serviceAccount:
+  create: true
+  name: ""
+  annotations: {}
+
+manager:
+  # Rollouts reconciled in parallel. One rollout is never reconciled twice at once.
+  maxConcurrentReconciles: 4
+  logLevel: info
+  # host[:port] values MetricTemplates may query. Empty allows any address
+  # reachable from the pod, which means anyone who can create a MetricTemplate
+  # can make the operator issue GET requests to it. Restrict it in shared clusters.
+  allowedProviderHosts: []
+  # Extra arguments, for example ["--zap-devel=true"].
+  extraArgs: []
+
+webhook:
+  enabled: true
+  # failurePolicy Fail blocks writes to the CRDs while the operator is down;
+  # the CRD schema still validates basic shape either way.
+  failurePolicy: Fail
+  certManager:
+    # false: the chart generates a self-signed CA and certificate (rotated on
+    # `helm upgrade` only when missing; see README). true: cert-manager issues it.
+    enabled: false
+    # Used only when certManager.enabled is true and no issuerRef is given.
+    issuerRef: {}
+  # Validity of the generated certificate in days (chart-generated mode).
+  certValidityDays: 3650
+
+metrics:
+  service:
+    port: 8080
+  serviceMonitor:
+    enabled: false
+    interval: 30s
+    labels: {}
+
+dashboards:
+  # Ship the Grafana dashboard as a ConfigMap the Grafana sidecar can discover.
+  enabled: false
+  labelKey: grafana_dashboard
+  labelValue: "1"
+
+resources:
+  requests:
+    cpu: 50m
+    memory: 64Mi
+  limits:
+    memory: 256Mi
+
+podAnnotations: {}
+podLabels: {}
+nodeSelector: {}
+tolerations: []
+affinity: {}
+priorityClassName: ""

@@ -1,0 +1,46 @@
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: {{ include "tidekeeper.fullname" . }}
+  labels:
+    {{- include "tidekeeper.labels" . | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: {{ include "tidekeeper.fullname" . }}
+subjects:
+  - kind: ServiceAccount
+    name: {{ include "tidekeeper.serviceAccountName" . }}
+    namespace: {{ .Release.Namespace }}
+---
+# Leader election needs the Lease and nothing else, in this namespace only.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ include "tidekeeper.fullname" . }}-leader-election
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "tidekeeper.labels" . | nindent 4 }}
+rules:
+  - apiGroups: ["coordination.k8s.io"]
+    resources: ["leases"]
+    verbs: ["get", "list", "watch", "create", "update", "patch"]
+  - apiGroups: ["events.k8s.io"]
+    resources: ["events"]
+    verbs: ["create", "patch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ include "tidekeeper.fullname" . }}-leader-election
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "tidekeeper.labels" . | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: {{ include "tidekeeper.fullname" . }}-leader-election
+subjects:
+  - kind: ServiceAccount
+    name: {{ include "tidekeeper.serviceAccountName" . }}
+    namespace: {{ .Release.Namespace }}

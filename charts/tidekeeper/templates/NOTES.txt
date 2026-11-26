@@ -1,0 +1,11 @@
+Tidekeeper {{ .Chart.AppVersion }} is installed in namespace {{ .Release.Namespace }}.
+
+Requirements in the cluster: Gateway API CRDs (HTTPRoute, standard channel v1).
+
+Try it:
+  kubectl apply -f https://raw.githubusercontent.com/FrancisWorld/tidekeeper/main/config/samples/checkout.yaml
+  kubectl get progressiverollouts -w
+
+Helm installs files in crds/ only on first install. When upgrading the chart,
+apply the CRDs yourself:
+  kubectl apply -f charts/tidekeeper/crds/
