@@ -22,17 +22,31 @@ manager:
   # Rollouts reconciled in parallel. One rollout is never reconciled twice at once.
   maxConcurrentReconciles: 4
   logLevel: info
-  # host[:port] values MetricTemplates may query. Empty allows any address
-  # reachable from the pod, which means anyone who can create a MetricTemplate
-  # can make the operator issue GET requests to it. Restrict it in shared clusters.
-  allowedProviderHosts: []
+  # Which addresses MetricTemplates may query. Entries are glob patterns
+  # matched against host[:port] (an entry without a port matches any port).
+  # Anyone who can create a MetricTemplate can otherwise make the operator send
+  # GET requests to any address reachable from its pod, so the default is
+  # deny: an empty list allows no host and every analysis query then fails
+  # with an explicit error. The single entry "*" opts in to every host and is
+  # not recommended outside throwaway clusters. The default below matches
+  # typical in-cluster Prometheus Services in a "monitoring" namespace.
+  allowedProviderHosts:
+    - "*.monitoring.svc"
+    - "*.monitoring.svc.cluster.local"
   # Extra arguments, for example ["--zap-devel=true"].
   extraArgs: []
 
 webhook:
   enabled: true
-  # failurePolicy Fail blocks writes to the CRDs while the operator is down;
-  # the CRD schema still validates basic shape either way.
+  # Trade-off. Fail blocks writes to the CRDs while the operator is down, so
+  # nothing invalid can be admitted; the cost is that you cannot edit or delete
+  # rollouts during an outage. Ignore (and enabled: false) keeps the API
+  # writable, but then the admission rules (immutability of an in-flight plan,
+  # semantic validation) are not enforced. The controller does not rely on
+  # them: it runs every rollout from a snapshot of its spec taken when the
+  # revision started, reports edits in the SpecCurrent condition, and
+  # re-validates the spec on every pass. The CRD schema (types, ranges, the
+  # distinct-backends CEL rule) applies in every mode.
   failurePolicy: Fail
   certManager:
     # false: the chart generates a self-signed CA and certificate (rotated on
@@ -42,6 +56,25 @@ webhook:
     issuerRef: {}
   # Validity of the generated certificate in days (chart-generated mode).
   certValidityDays: 3650
+
+networkPolicy:
+  # Optional egress/ingress restriction for the operator pod. It needs a CNI
+  # that enforces NetworkPolicy. Egress is limited to DNS, the API server and
+  # the Prometheus peers below, which backs up allowedProviderHosts.
+  enabled: false
+  dnsNamespace: kube-system
+  # Ports the API server is reachable on from the pod.
+  apiServerPorts: [443, 6443]
+  # Where Prometheus runs, and who may scrape the operator.
+  prometheusPorts: [9090]
+  prometheusPeers:
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: monitoring
+  metricsIngressPeers:
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: monitoring
 
 metrics:
   service:

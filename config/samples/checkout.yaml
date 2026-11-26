@@ -23,7 +23,7 @@ metadata:
 spec:
   provider:
     prometheus:
-      address: http://prometheus.monitoring:9090
+      address: http://prometheus-operated.monitoring.svc:9090
   # Share of 5xx responses of the candidate over the last minute. The query
   # must return exactly one sample.
   query: |
